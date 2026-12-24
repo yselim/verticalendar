@@ -2,4 +2,8 @@
 nodeLinker: hoisted
 
 allowBuilds:
+  '@parcel/watcher': false
   unrs-resolver: true
+
+patchedDependencies:
+  react-native-draggable-flatlist: patches/react-native-draggable-flatlist.patch

@@ -6,6 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { Note } from "@/components/Note"
+import { UndoBar } from "@/components/UndoBar"
 import { AddEditNoteModal } from "@/components/AddEditNoteModal"
 import type { AppStackParamList } from "@/navigators/navigationTypes"
 import { useNotesStore } from "@/stores/notesStore"
@@ -15,32 +16,19 @@ import type { INote } from "types/types"
 type AllCalendarItemsScreenProps = NativeStackScreenProps<AppStackParamList, "AllCalendarItems">
 type ItemsTab = "past" | "future"
 
-const mapRowsToNotes = (rows: any[]): INote[] => {
-  return rows.map((item) => ({
-    id: item.id,
-    note_date: item.note_date,
-    note_time: item.note_time || null,
-    description: item.description,
-    order_index: item.order_index,
-    notification_id: item.notification_id || null,
-  }))
-}
-
 export const AllCalendarItemsScreen: FC<AllCalendarItemsScreenProps> = function AllCalendarItemsScreen() {
   const [activeTab, setActiveTab] = useState<ItemsTab>("past")
   const [pastItems, setPastItems] = useState<INote[]>([])
   const [futureItems, setFutureItems] = useState<INote[]>([])
-  const [modalVisible, setModalVisible] = useState(false)
+  const [deletedNote, setDeletedNote] = useState<INote | null>(null)
   const [editingNote, setEditingNote] = useState<INote | null>(null)
 
   const deleteNote = useNotesStore((state) => state.deleteNote)
+  const restoreNote = useNotesStore((state) => state.restoreNote)
 
   const loadItems = useCallback(() => {
-    const pastRows = getPastCalendarItemsFromNow() as any[]
-    const futureRows = getFutureCalendarItemsFromNow() as any[]
-
-    setPastItems(mapRowsToNotes(pastRows))
-    setFutureItems(mapRowsToNotes(futureRows))
+    setPastItems(getPastCalendarItemsFromNow())
+    setFutureItems(getFutureCalendarItemsFromNow())
   }, [])
 
   useFocusEffect(
@@ -56,19 +44,21 @@ export const AllCalendarItemsScreen: FC<AllCalendarItemsScreenProps> = function 
 
   const handleDeleteNote = useCallback(
     (noteId: number) => {
-      deleteNote(noteId)
+      setDeletedNote(deleteNote(noteId))
       loadItems()
     },
     [deleteNote, loadItems],
   )
 
-  const handleEditNote = useCallback((note: INote) => {
-    setEditingNote(note)
-    setModalVisible(true)
-  }, [])
+  const hideUndo = useCallback(() => setDeletedNote(null), [])
+  const handleUndo = () => {
+    if (deletedNote) restoreNote(deletedNote)
+    loadItems()
+    hideUndo()
+  }
+
 
   const handleCloseModal = useCallback(() => {
-    setModalVisible(false)
     setEditingNote(null)
     loadItems()
   }, [loadItems])
@@ -102,7 +92,7 @@ export const AllCalendarItemsScreen: FC<AllCalendarItemsScreenProps> = function 
           <Note
             note={item}
             onDelete={handleDeleteNote}
-            onEdit={handleEditNote}
+            onEdit={setEditingNote}
             settingsMode="allCalendarItems"
             onNoteChanged={loadItems}
           />
@@ -117,12 +107,14 @@ export const AllCalendarItemsScreen: FC<AllCalendarItemsScreenProps> = function 
         }
       />
 
-      <AddEditNoteModal
-        visible={modalVisible}
-        onClose={handleCloseModal}
-        date={editingNote?.note_date ?? new Date().toISOString()}
-        note={editingNote}
-      />
+      {deletedNote && <UndoBar key={deletedNote.id} onUndo={handleUndo} onHide={hideUndo} />}
+      {editingNote && (
+        <AddEditNoteModal
+          dateKey={editingNote.note_date}
+          note={editingNote}
+          onClose={handleCloseModal}
+        />
+      )}
     </Screen>
   )
 }
@@ -171,7 +163,7 @@ const $tabTextActive: TextStyle = {
 }
 
 const $listContent: ViewStyle = {
-  paddingBottom: 24,
+  paddingBottom: 96,
 }
 
 const $emptyState: ViewStyle = {

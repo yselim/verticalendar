@@ -1,38 +1,27 @@
 import { FC, useState } from "react"
 import { Modal, Pressable, TouchableOpacity, View, ViewStyle, TextStyle } from "react-native"
 import Ionicons from "@react-native-vector-icons/ionicons"
-import { useAudioPlayer } from "expo-audio"
 
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import {
-  getReminderSoundByFilename,
   getReminderSoundFilename,
-  getReminderSoundIndex,
-  reminderSoundOptions,
+  reminderSoundFilenames,
   setReminderSoundFilename,
 } from "@/utils/reminderSounds"
+import { previewReminderSound, syncAllReminders } from "@/utils/notifications"
 import { backupDatabase, restoreDatabase, downloadBackup } from "@/utils/backup"
 
 export const SettingsScreen: FC = function SettingsScreen() {
   const [showSoundModal, setShowSoundModal] = useState(false)
-  const [selectedFilename, setSelectedFilename] = useState(getReminderSoundFilename())
-  const previewPlayer = useAudioPlayer()
+  const [selectedFilename, setSelectedFilename] = useState(getReminderSoundFilename)
 
   const handleSelectSound = (filename: string) => {
     setReminderSoundFilename(filename)
+    // Already scheduled reminders switch to the new sound too
+    syncAllReminders()
     setSelectedFilename(filename)
     setShowSoundModal(false)
-  }
-
-  const handlePlaySound = async (filename: string) => {
-    try {
-      const option = getReminderSoundByFilename(filename)
-      previewPlayer.replace(option.source)
-      previewPlayer.play()
-    } catch {
-      // Ignore playback errors for now.
-    }
   }
 
   return (
@@ -42,7 +31,7 @@ export const SettingsScreen: FC = function SettingsScreen() {
 
         <TouchableOpacity style={$rowButton} activeOpacity={0.8} onPress={() => setShowSoundModal(true)}>
           <Text text="Hatırlatıcı Sesi" style={$rowTitle} />
-          <Text text={`${getReminderSoundIndex(selectedFilename)}`} style={$rowValue} />
+          <Text text={`${reminderSoundFilenames.indexOf(selectedFilename) + 1}`} style={$rowValue} />
         </TouchableOpacity>
 
         <View style={{ marginTop: 24, gap: 12 }}>
@@ -84,14 +73,14 @@ export const SettingsScreen: FC = function SettingsScreen() {
           <Pressable style={$modalContent} onPress={() => {}}>
             <Text text="Hatırlatıcı Sesi" style={$modalTitle} />
 
-            {reminderSoundOptions.map((item, index) => {
-              const selected = item.filename === selectedFilename
+            {reminderSoundFilenames.map((filename, index) => {
+              const selected = filename === selectedFilename
               return (
-                <View key={item.filename} style={$soundRow}>
+                <View key={filename} style={$soundRow}>
                   <TouchableOpacity
                     style={[$selectButton, selected && $selectButtonSelected]}
                     activeOpacity={0.8}
-                    onPress={() => handleSelectSound(item.filename)}
+                    onPress={() => handleSelectSound(filename)}
                   >
                     <Text text={`${index + 1}`} style={[$selectButtonText, selected && $selectButtonTextSelected]} />
                     {selected ? <Ionicons name="checkmark" size={16} color="#fff" /> : null}
@@ -100,7 +89,7 @@ export const SettingsScreen: FC = function SettingsScreen() {
                   <TouchableOpacity
                     style={$playButton}
                     activeOpacity={0.8}
-                    onPress={() => handlePlaySound(item.filename)}
+                    onPress={() => previewReminderSound(filename, `Hatırlatıcı Sesi ${index + 1}`)}
                   >
                     <Ionicons name="play" size={16} color="#fff" />
                   </TouchableOpacity>

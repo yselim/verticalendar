@@ -1,4 +1,4 @@
-import { FC, useCallback, useEffect, useRef, useState } from "react"
+import { FC, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { View, ViewStyle, TouchableOpacity, TextStyle, AppState, AppStateStatus } from "react-native"
 import { FlashList, FlashListRef } from "@shopify/flash-list"
 import DateTimePicker from "@react-native-community/datetimepicker"
@@ -9,11 +9,14 @@ import { DayRow } from "@/components/DayRow"
 import { Screen } from "@/components/Screen"
 import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
+import { useNotesStore } from "@/stores/notesStore"
+import { toDateKey } from "@/utils/date"
 import type { AppStackParamList } from "@/navigators/navigationTypes"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
 
 const INITIAL_DAYS = 100 // Days to load in each direction initially
 const LOAD_MORE_DAYS = 50 // Days to add when reaching the end
+const RECENTERING_THRESHOLD_MS = 10 * 60 * 1000 // Re-center on today after 10 minutes away
 
 interface DayItem {
   date: Date
@@ -37,11 +40,17 @@ export const CalendarScreen: FC = function CalendarScreen() {
       date.setDate(today.getDate() + i)
       initialDays.push({
         date,
-        key: date.toISOString(),
+        key: toDateKey(date),
       })
     }
     return initialDays
   })
+
+  // One query for all rows, before paint, instead of one query and re-render per row
+  const loadRange = useNotesStore((state) => state.loadRange)
+  useLayoutEffect(() => {
+    loadRange(days[0].key, days[days.length - 1].key)
+  }, [days, loadRange])
 
   const flashListRef = useRef<FlashListRef<DayItem>>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -49,9 +58,8 @@ export const CalendarScreen: FC = function CalendarScreen() {
   const [listKey, setListKey] = useState(0)
   const [highlightedDate, setHighlightedDate] = useState<Date | null>(null)
 
-  // Track when app was last in foreground
-  const lastActivatedAtRef = useRef<number>(Date.now())
-  const RECENTERING_THRESHOLD_MS = 10 * 60 * 1000 // 10 minutes
+  // When the app was last in the foreground; null until it goes to the background once
+  const lastActivatedAtRef = useRef<number | null>(null)
 
   const scrollToDate = useCallback((targetDate: Date) => {
     // Check if target is today
@@ -70,7 +78,7 @@ export const CalendarScreen: FC = function CalendarScreen() {
       date.setDate(targetDate.getDate() + i)
       newDays.push({
         date,
-        key: date.toISOString(),
+        key: toDateKey(date),
       })
     }
     setDays(newDays)
@@ -83,7 +91,7 @@ export const CalendarScreen: FC = function CalendarScreen() {
       if (nextAppState === "active") {
         const newToday = getToday()
         const dateChanged = newToday.getTime() !== today.getTime()
-        const elapsed = Date.now() - lastActivatedAtRef.current
+        const elapsed = Date.now() - (lastActivatedAtRef.current ?? Date.now())
         if (dateChanged) {
           // Day has changed — update today state and scroll to new today
           setToday(newToday)
@@ -145,7 +153,7 @@ export const CalendarScreen: FC = function CalendarScreen() {
         date.setDate(firstDate.getDate() - i)
         newDays.push({
           date,
-          key: date.toISOString(),
+          key: toDateKey(date),
         })
       }
       return [...newDays, ...prevDays]
@@ -169,7 +177,7 @@ export const CalendarScreen: FC = function CalendarScreen() {
         date.setDate(lastDate.getDate() + i)
         newDays.push({
           date,
-          key: date.toISOString(),
+          key: toDateKey(date),
         })
       }
       return [...prevDays, ...newDays]
@@ -197,7 +205,7 @@ export const CalendarScreen: FC = function CalendarScreen() {
   )
 
   return (
-    <Screen contentContainerStyle={$screenContainer}>
+    <Screen safeAreaEdges={["top"]} contentContainerStyle={$screenContainer}>
       <FlashList
         key={listKey}
         ref={flashListRef}

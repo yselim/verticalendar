@@ -1,4 +1,4 @@
-import { ReactNode, Ref } from "react"
+import { ReactNode } from "react"
 // eslint-disable-next-line no-restricted-imports
 import { StyleProp, Text as RNText, TextProps as RNTextProps, TextStyle } from "react-native"
 
@@ -9,7 +9,7 @@ type Sizes = keyof typeof $sizeStyles
 type Weights = keyof typeof typography.primary
 type Presets = "default" | "bold" | "heading" | "subheading"
 
-export interface TextProps extends RNTextProps {
+export interface TextProps extends Omit<RNTextProps, "ref"> {
   /**
    * The text to display if not using nested components.
    */
@@ -34,7 +34,6 @@ export interface TextProps extends RNTextProps {
    * Children components.
    */
   children?: ReactNode
-  ref?: Ref<RNText>
 }
 
 /**

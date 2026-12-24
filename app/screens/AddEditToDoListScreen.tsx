@@ -1,13 +1,10 @@
 import { FC, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
-  Modal,
-  Pressable,
-  StyleSheet,
   TextInput,
+  TextInputInstance,
   TextStyle,
   TouchableOpacity,
-  useWindowDimensions,
   View,
   ViewStyle,
 } from "react-native"
@@ -23,8 +20,10 @@ import Animated, {
 } from "react-native-reanimated"
 import DraggableFlatList, { RenderItemParams, ScaleDecorator } from "react-native-draggable-flatlist"
 
+import { InputDialog } from "@/components/InputDialog"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { UndoBar } from "@/components/UndoBar"
 import type { AppStackParamList } from "@/navigators/navigationTypes"
 import { colors } from "@/theme/colors"
 import {
@@ -34,6 +33,7 @@ import {
   getToDoListById,
   getToDoItemsByListId,
   reorderToDoItemsInDB,
+  restoreToDoItemInDB,
   updateToDoListTitleInDB,
   updateToDoItemCompletedInDB,
   updateToDoItemContentInDB,
@@ -47,7 +47,7 @@ interface ToDoItemRowProps {
   isActive: boolean
   onLongPress: () => void
   onPress: (item: IToDoItem) => void
-  onDelete: (itemId: number) => void
+  onDelete: (item: IToDoItem) => void
   onToggleComplete: (itemId: number, checked: boolean) => void
 }
 
@@ -69,9 +69,9 @@ const ToDoItemRow = memo(function ToDoItemRow({
     const direction = translateX.get() > 0 ? 1 : -1
     translateX.set(withTiming(direction * 500, { duration: 240 }))
     opacity.set(withTiming(0, { duration: 220 }, (finished) => {
-      if (finished) runOnJS(onDelete)(item.id)
+      if (finished) runOnJS(onDelete)(item)
     }))
-  }, [item.id, onDelete, opacity, translateX])
+  }, [item, onDelete, opacity, translateX])
 
   const resetPosition = useCallback(() => {
     translateX.set(withSpring(0, { stiffness: 100, damping: 15 }))
@@ -171,28 +171,11 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
   const [isEditingTitle, setIsEditingTitle] = useState(false)
   const [showCreateListModal, setShowCreateListModal] = useState(listId == null)
   const [items, setItems] = useState<IToDoItem[]>([])
-  const [showAddItemModal, setShowAddItemModal] = useState(false)
-  const [newItemText, setNewItemText] = useState("")
+  const [showItemDialog, setShowItemDialog] = useState(false)
   const [editingItem, setEditingItem] = useState<IToDoItem | null>(null)
+  const [deletedItem, setDeletedItem] = useState<IToDoItem | null>(null)
 
-  const createListInputRef = useRef<TextInput>(null)
-  const addItemInputRef = useRef<TextInput>(null)
-  const editTitleInputRef = useRef<TextInput>(null)
-  const { height: windowHeight } = useWindowDimensions()
-  const $modalOverlayStyle = [$modalOverlay, { paddingBottom: windowHeight * DIALOG_KEYBOARD_RESERVE }]
-
-
-  useEffect(() => {
-    if (showCreateListModal) {
-      setTimeout(() => createListInputRef.current?.focus(), 150)
-    }
-  }, [showCreateListModal])
-
-  useEffect(() => {
-    if (showAddItemModal) {
-      setTimeout(() => addItemInputRef.current?.focus(), 150)
-    }
-  }, [showAddItemModal])
+  const editTitleInputRef = useRef<TextInputInstance>(null)
 
   useEffect(() => {
     if (isEditingTitle) {
@@ -222,38 +205,23 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
     }, [loadItems]),
   )
 
-  const handleAddItem = () => {
-    if (!currentListId) {
-      setShowCreateListModal(true)
-      return
-    }
-
-    const trimmed = newItemText.trim()
-    if (!trimmed) return
-
-    if (editingItem) {
-      updateToDoItemContentInDB(editingItem.id, trimmed)
-    } else {
-      addToDoItemToDB(currentListId, trimmed)
-    }
-
-    setNewItemText("")
+  const closeItemDialog = () => {
+    setShowItemDialog(false)
     setEditingItem(null)
-    setShowAddItemModal(false)
+  }
+
+  const handleSaveItem = (content: string) => {
+    if (!currentListId) return
+    if (editingItem) updateToDoItemContentInDB(editingItem.id, content)
+    else addToDoItemToDB(currentListId, content)
+    closeItemDialog()
     loadItems()
   }
 
-  const handleCreateList = () => {
-    const trimmed = titleInput.trim()
-    if (trimmed.length < 1) {
-      Alert.alert("Geçersiz başlık", "Liste başlığı en az 1 karakter olmalı.")
-      return
-    }
-
-    const createdId = addToDoListToDB(tabId, trimmed) as number
-    setCurrentListId(createdId)
-    setListTitle(trimmed)
-    setTitleInput(trimmed)
+  const handleCreateList = (title: string) => {
+    setCurrentListId(addToDoListToDB(tabId, title))
+    setListTitle(title)
+    setTitleInput(title)
     setShowCreateListModal(false)
   }
 
@@ -274,18 +242,29 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
     setIsEditingTitle(false)
   }
 
-  const handleDeleteItem = useCallback(
-    (itemId: number) => {
-      deleteToDoItemFromDB(itemId)
-      setItems((prev) => prev.filter((it) => it.id !== itemId))
-    },
-    [setItems],
-  )
+  const handleDeleteItem = useCallback((item: IToDoItem) => {
+    deleteToDoItemFromDB(item.id)
+    setItems((prev) => prev.filter((it) => it.id !== item.id))
+    setDeletedItem(item)
+  }, [])
+
+  const hideUndo = useCallback(() => setDeletedItem(null), [])
+  const handleUndo = () => {
+    if (deletedItem) restoreToDoItemInDB(deletedItem)
+    hideUndo()
+    loadItems()
+  }
+
+  const handleEditItem = useCallback((item: IToDoItem) => {
+    setEditingItem(item)
+    setShowItemDialog(true)
+  }, [])
 
   const handleReorder = useCallback(
     (reordered: IToDoItem[]) => {
       if (!currentListId) return
-      setItems(reordered)
+      // Keep order_index current: undo puts a deleted row back at its order_index
+      setItems(reordered.map((item, index) => ({ ...item, order_index: index })))
       reorderToDoItemsInDB(currentListId, reordered)
     },
     [currentListId],
@@ -305,11 +284,7 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
           item={item}
           isActive={isActive}
           onLongPress={drag}
-          onPress={(it) => {
-            setEditingItem(it)
-            setNewItemText(it.content)
-            setShowAddItemModal(true)
-          }}
+          onPress={handleEditItem}
           onDelete={handleDeleteItem}
           onToggleComplete={handleToggleComplete}
         />
@@ -328,7 +303,6 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
             style={[$titleInput, { color: colors.text, borderColor: colors.border }]}
             maxLength={120}
             returnKeyType="done"
-            onSubmitEditing={saveEditedTitle}
             onBlur={saveEditedTitle}
           />
         ) : (
@@ -341,7 +315,7 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
             }}
             disabled={!currentListId}
           >
-            <Text text={listTitle || "Liste Başlığı"} weight="bold" size="lg" />
+            <Text text={listTitle || "Liste Başlığı"} weight="bold" size="md" />
           </TouchableOpacity>
         )}
       </View>
@@ -368,124 +342,33 @@ export const AddEditToDoListScreen: FC<AddEditToDoListScreenProps> = function Ad
             setShowCreateListModal(true)
             return
           }
-          setShowAddItemModal(true)
+          setShowItemDialog(true)
         }}
       >
         <Text text="+" style={$fabText} />
       </TouchableOpacity>
 
-      <Modal
-        visible={showCreateListModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => navigation.goBack()}
-      >
-        <View style={$modalOverlayStyle}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => navigation.goBack()} />
-          <Pressable style={$modalDialog} onPress={() => {}}>
-            <Text text="Liste Başlığı" weight="medium" style={$modalTitle} />
-            <TextInput
-              ref={createListInputRef}
-              value={titleInput}
-              onChangeText={setTitleInput}
-              placeholder="Liste başlığı yaz..."
-              placeholderTextColor={colors.textDim}
-              style={[
-                $input,
-                {
-                  color: colors.text,
-                  borderColor: colors.border,
-                  backgroundColor: colors.background,
-                },
-              ]}
-              multiline={false}
-              returnKeyType="done"
-              onSubmitEditing={handleCreateList}
-            />
+      {deletedItem && <UndoBar key={deletedItem.id} onUndo={handleUndo} onHide={hideUndo} />}
 
-            <View style={$modalButtonsRow}>
-              <TouchableOpacity
-                style={[$modalBtn, $cancelBtn]}
-                onPress={() => navigation.goBack()}
-                activeOpacity={0.85}
-              >
-                <Text text="İptal" style={$cancelText} />
-              </TouchableOpacity>
-              <TouchableOpacity style={[$modalBtn, $addBtn]} onPress={handleCreateList} activeOpacity={0.85}>
-                <Text text="Liste Ekle" style={$addText} />
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </View>
-      </Modal>
+      {showCreateListModal && (
+        <InputDialog
+          title="Liste Başlığı"
+          placeholder="Liste başlığı yaz..."
+          confirmLabel="Liste Ekle"
+          onConfirm={handleCreateList}
+          onCancel={() => navigation.goBack()}
+        />
+      )}
 
-      <Modal
-        visible={showAddItemModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          setShowAddItemModal(false)
-          setEditingItem(null)
-          setNewItemText("")
-        }}
-      >
-        <View style={$modalOverlayStyle}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => {
-              setShowAddItemModal(false)
-              setEditingItem(null)
-              setNewItemText("")
-            }}
-          />
-          <Pressable style={$modalDialog} onPress={() => {}}>
-            <Text
-              text={editingItem ? "Satırı Düzenle" : "Yeni Satır"}
-              weight="medium"
-              style={$modalTitle}
-            />
-            <TextInput
-              ref={addItemInputRef}
-              value={newItemText}
-              onChangeText={setNewItemText}
-              placeholder=""
-              placeholderTextColor={colors.textDim}
-              style={[
-                $input,
-                {
-                  color: colors.text,
-                  borderColor: colors.border,
-                  backgroundColor: colors.background,
-                },
-              ]}
-              multiline={false}
-              returnKeyType="done"
-              onSubmitEditing={handleAddItem}
-            />
-
-            <View style={$modalButtonsRow}>
-              <TouchableOpacity
-                style={[$modalBtn, $cancelBtn]}
-                onPress={() => {
-                  setShowAddItemModal(false)
-                  setEditingItem(null)
-                  setNewItemText("")
-                }}
-                activeOpacity={0.85}
-              >
-                <Text text="İptal" style={$cancelText} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[$modalBtn, $addBtn]}
-                onPress={handleAddItem}
-                activeOpacity={0.85}
-              >
-                <Text text={editingItem ? "Güncelle" : "Ekle"} style={$addText} />
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </View>
-      </Modal>
+      {showItemDialog && (
+        <InputDialog
+          title={editingItem ? "Satırı Düzenle" : "Yeni Satır"}
+          initialValue={editingItem?.content}
+          confirmLabel={editingItem ? "Güncelle" : "Ekle"}
+          onConfirm={handleSaveItem}
+          onCancel={closeItemDialog}
+        />
+      )}
     </Screen>
   )
 }
@@ -495,7 +378,7 @@ const $container: ViewStyle = {
 }
 
 const $titleContainer: ViewStyle = {
-  minHeight: 56,
+  minHeight: 48,
   justifyContent: "center",
   alignItems: "center",
   paddingHorizontal: 16,
@@ -504,7 +387,7 @@ const $titleContainer: ViewStyle = {
 const $titleInput: TextStyle = {
   minWidth: "80%",
   textAlign: "center",
-  fontSize: 24,
+  fontSize: 18,
   fontWeight: "700",
   borderBottomWidth: 1,
   paddingVertical: 4,
@@ -519,7 +402,7 @@ const $listContainer: ViewStyle = {
 }
 
 const $itemRow: ViewStyle = {
-  minHeight: 56,
+  minHeight: 40,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
@@ -528,8 +411,8 @@ const $itemRow: ViewStyle = {
 }
 
 const $checkbox: ViewStyle = {
-  width: 22,
-  height: 22,
+  width: 20,
+  height: 20,
   borderRadius: 6,
   borderWidth: 1.5,
   alignItems: "center",
@@ -546,8 +429,8 @@ const $checkboxTick: TextStyle = {
 
 const $itemText: TextStyle = {
   flex: 1,
-  fontSize: 16,
-  lineHeight: 22,
+  fontSize: 14,
+  lineHeight: 20,
 }
 
 const $emptyContainer: ViewStyle = {
@@ -576,68 +459,4 @@ const $fabText: TextStyle = {
   fontSize: 32,
   lineHeight: 34,
   fontWeight: "700",
-}
-
-/**
- * Fraction of the screen height kept free at the bottom so centered input dialogs sit above
- * the keyboard. The dialogs never move when the keyboard opens (no KeyboardAvoidingView).
- */
-const DIALOG_KEYBOARD_RESERVE = 0.3
-
-const $modalOverlay: ViewStyle = {
-  flex: 1,
-  backgroundColor: "rgba(0, 0, 0, 0.35)",
-  justifyContent: "center",
-  paddingHorizontal: 16,
-}
-
-const $modalDialog: ViewStyle = {
-  backgroundColor: "#fff",
-  borderRadius: 16,
-  padding: 16,
-}
-
-const $modalTitle: TextStyle = {
-  fontSize: 16,
-  marginBottom: 12,
-}
-
-const $input: TextStyle = {
-  minHeight: 44,
-  borderWidth: 1,
-  borderRadius: 10,
-  paddingHorizontal: 12,
-  marginBottom: 12,
-}
-
-const $modalButtonsRow: ViewStyle = {
-  flexDirection: "row",
-  gap: 12,
-}
-
-const $modalBtn: ViewStyle = {
-  flex: 1,
-  minHeight: 46,
-  borderRadius: 10,
-  alignItems: "center",
-  justifyContent: "center",
-}
-
-const $cancelBtn: ViewStyle = {
-  backgroundColor: "#E5E7EB",
-}
-
-const $addBtn: ViewStyle = {
-  backgroundColor: "#22C55E",
-}
-
-const $cancelText: TextStyle = {
-  fontSize: 15,
-  fontWeight: "600",
-}
-
-const $addText: TextStyle = {
-  color: "#fff",
-  fontSize: 15,
-  fontWeight: "600",
 }

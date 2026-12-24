@@ -14,23 +14,23 @@ Other stack screens: `DayScreen` (the day's items), `AllCalendarItemsScreen` (pa
 
 ## Features
 
-- **Day items** (`items` table, `Note` component): add, edit, swipe to delete, drag to reorder. Each item can be sent to today, tomorrow or a chosen date.
-- **Reminders**: tap the bell on an item to set a time. A local notification is scheduled with `expo-notifications`. Tap the time badge again to change or remove it ("Sil"). Tapping a notification opens that day.
+- **Day items** (`items` table, `Note` component): add, edit, swipe to delete (with a 2-second undo), drag to reorder. Each item can be sent to today, tomorrow or a chosen date.
+- **Reminders**: tap the bell on an item to set a time. A local notification is scheduled with `expo-notifications` as an exact Android alarm, so the status bar shows an alarm icon while a reminder is pending. Tap the time badge again to change or remove it ("Sil"). Tapping a notification opens that day.
 - **Lists**: create lists, add, edit, check, swipe-delete and drag-reorder rows. Lists can be moved to the other tab or copied.
 - **Notes**: plain-text notes. The title is the first line. Notes can be reordered, moved or copied.
-- **Settings**: choose one of 5 bundled reminder sounds. Back up the raw SQLite file through the share sheet or a save-to-device action, and restore it from a `.db` file.
+- **Settings**: choose one of 5 bundled reminder sounds. The play button shows a real notification with that sound. Back up the SQLite database through the share sheet or a save-to-device action, and restore it from a `.db` file.
 
 ## Tech stack
 
 | Concern | Library |
 | --- | --- |
-| Framework | Expo SDK **57**, React Native **0.86**, React 19.2, New Architecture, Hermes V1, **React Compiler** |
+| Framework | Expo SDK **58**, React Native **0.88**, React 19.3, New Architecture, Hermes V1, **React Compiler** |
 | Navigation | `@react-navigation/native-stack` + `@react-navigation/bottom-tabs` (v7). **Not** Expo Router. |
 | Storage | `expo-sqlite` (sync API) for all user data. `expo-sqlite/kv-store` for the one small preference (reminder sound). |
 | State | `zustand` (`app/stores/notesStore.ts`) for day items only; the other screens read SQLite directly into local state |
 | Lists and gestures | `@shopify/flash-list`, `react-native-draggable-flatlist`, `react-native-gesture-handler`, `react-native-reanimated` 4 + `react-native-worklets` |
 | Date and time pickers | `@react-native-community/datetimepicker` |
-| Notifications and sounds | `expo-notifications`, `expo-audio` |
+| Notifications and sounds | `expo-notifications` |
 | Backup | `expo-file-system/legacy`, `expo-sharing`, `expo-document-picker` |
 | Icons and fonts | A few PNG icons (`assets/icons`), `@react-native-vector-icons/ionicons`, and Nunito (3 weights) embedded at build time |
 | OTA updates | `expo-updates` (EAS Update) |
@@ -73,6 +73,9 @@ EAS build scripts load `EXPO_TOKEN` from `.env.local` through `dotenv-cli`, so t
 | `app.json` → `expo-build-properties` | R8 code minification/optimization (`enableMinifyInReleaseBuilds`), resource shrinking, and an **arm64-v8a-only** build |
 | `app.json` → `expo-font` plugin | Nunito is embedded natively, so nothing is loaded at startup |
 | `metro.config.js` | `inlineRequires: true`, so modules are evaluated lazily on first use |
+| `plugins/withAndroidSizeOptimizations.js` | Leaves out the GIF/WebP decoders and protects the reminder sounds from resource shrinking |
+| `app.json` → `packagingOptions` | Leaves out unused BouncyCastle data files |
+| `app/utils/database.ts` | WAL mode, indexes, and one query for the whole visible calendar range |
 | `plugins/withAndroidSystemBars.js` | Light status/navigation bar icons and no nav-bar contrast scrim, set natively with no runtime library |
 | Code | Zustand **selectors** (never `useNotesStore()` without a selector), `memo` on list rows (`Note`, `DayRow`, `ToDoItemRow`), and modals mounted only while open |
 | Device | `pnpm run android:aot` runs `cmd package compile -m speed` for full ahead-of-time compilation. Rerun it after each APK install. |
@@ -94,10 +97,11 @@ EAS build scripts load `EXPO_TOKEN` from `.env.local` through `dotenv-cli`, so t
 index.tsx                  # registers the root component
 app.json                   # Expo config (plugins, build properties, React Compiler)
 plugins/withAndroidSystemBars.js   # local config plugin (Android system bar styling)
+plugins/withAndroidSizeOptimizations.js   # local config plugin (smaller APK, keeps reminder sounds)
 assets/fonts/              # Nunito Regular/Medium/Bold (+ OFL licence), embedded by expo-font
 assets/icons/, assets/images/      # PNG icons; app icon and splash images
 app/
-  app.tsx                  # root: initDatabase() at load, updates check, providers, AppNavigator
+  app.tsx                  # root: initDatabase() at load, reminder sync, providers, AppNavigator
   navigators/
     AppNavigator.tsx       # stack + bottom tabs, notification tap → Day screen, ErrorBoundary
     navigationTypes.ts     # AppStackParamList / MainTabParamList (route params live here)
@@ -113,19 +117,23 @@ app/
     ErrorScreen/           # ErrorBoundary + ErrorDetails
   components/
     Note.tsx               # a day item row: swipe-delete, bell/time picker, "send to date" menu
-    AddEditNoteModal.tsx   # centered add/edit dialog for day items
+    AddEditNoteModal.tsx   # add/edit dialog for day items
+    InputDialog.tsx        # one-line text input dialog that never moves with the keyboard
+    ConfirmDeleteSheet.tsx # "Vazgeç / Sil" bottom sheet
+    UndoBar.tsx            # "Silindi / Geri Al", 2 seconds
     DayRow.tsx             # a day row in the calendar
     Screen.tsx             # screen container: background, safe area, keyboard avoidance
     Text.tsx, Icon.tsx     # app font + size/weight presets; PNG icon registry
-  stores/notesStore.ts     # zustand store for day items (+ notification scheduling)
+  stores/notesStore.ts     # zustand store for day items (+ reminder sync)
   theme/colors.ts          # color palette (single light theme)
   theme/typography.ts      # font family names
   utils/
     database.ts            # ALL SQLite schema + queries
-    notifications.ts       # schedule/cancel local notifications, Android channels
-    reminderSounds.ts      # bundled sounds + selected sound
+    notifications.ts       # keeps scheduled reminders in sync with the database, Android channels
+    reminderSounds.ts      # sound file names + selected sound
     storage/index.ts       # loadString/saveString on expo-sqlite kv-store
-    backup.ts              # export/import the .db file
+    backup.ts              # export/import a .db file
+    date.ts                # date key helpers (local time)
     constants.ts           # Turkish month/day names
   assets/notifications/    # reminder sound files (also registered in the expo-notifications plugin)
 types/types.ts             # INote, ITabNote, IToDoList, IToDoItem
@@ -137,7 +145,7 @@ The schema is created and migrated in `initDatabase()` (`app/utils/database.ts`)
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `items` | `id, note_date (YYYY-MM-DD), note_time (HH:MM \| null), description, order_index, notification_id` | Day items and reminders |
+| `items` | `id, note_date (YYYY-MM-DD), note_time (HH:MM \| null), description, order_index, notification_id` | Day items and reminders. `notification_id` is no longer used |
 | `tab_notes` | `id, tab_id (1\|2), content, order_index, created_at, updated_at` | Notes tab |
 | `todo_lists` | `id, tab_id (1\|2), title, order_index, created_at, updated_at` | Lists tab |
 | `todo_items` | `id, list_id, content, completed (0\|1), order_index, created_at, updated_at` | Rows of a list |

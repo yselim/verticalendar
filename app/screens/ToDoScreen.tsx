@@ -3,6 +3,7 @@ import { Modal, Pressable, TextStyle, TouchableOpacity, View, ViewStyle } from "
 import { useFocusEffect } from "@react-navigation/native"
 import DraggableFlatList, { RenderItemParams, ScaleDecorator } from "react-native-draggable-flatlist"
 
+import { ConfirmDeleteSheet } from "@/components/ConfirmDeleteSheet"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { Icon } from "@/components/Icon"
@@ -54,7 +55,6 @@ export const ToDoScreen: FC<ToDoScreenProps> = function ToDoScreen({ navigation 
 
   const onTabPress = (tabId: (typeof TABS)[number]) => {
     setActiveTab(tabId)
-    loadLists(tabId)
   }
 
   const handleAddList = () => {
@@ -114,8 +114,8 @@ export const ToDoScreen: FC<ToDoScreenProps> = function ToDoScreen({ navigation 
           onPress={() => navigation.navigate("AddEditToDoList", { listId: item.id, tabId: activeTab })}
         >
           <View style={$listRowTextContainer}>
-            <Text text={title} numberOfLines={1} weight="medium" style={{ color: toDoPalette.text }} />
-            <Text text={`${item.item_count} öğe`} numberOfLines={1} style={{ color: toDoPalette.muted }} size="xxs" />
+            <Text text={title} numberOfLines={1} weight="medium" size="xs" style={$listTitle} />
+            <Text text={` (${item.item_count})`} size="xs" style={{ color: toDoPalette.muted }} />
           </View>
 
           <TouchableOpacity
@@ -139,7 +139,7 @@ export const ToDoScreen: FC<ToDoScreenProps> = function ToDoScreen({ navigation 
     >
       <View style={$titleContainer}>
         <Icon icon="check" size={20} color={toDoPalette.title} />
-        <Text text="LİSTELER" weight="bold" size="lg" style={{ color: toDoPalette.title }} />
+        <Text text="LİSTELER" weight="bold" size="md" style={{ color: toDoPalette.title }} />
       </View>
 
       <View style={$tabWrapper}>
@@ -174,7 +174,7 @@ export const ToDoScreen: FC<ToDoScreenProps> = function ToDoScreen({ navigation 
           contentContainerStyle={$listContent}
           ListEmptyComponent={
             <View style={$emptyContainer}>
-              <Text text="No lists yet." style={{ color: toDoPalette.muted }} />
+              <Text text="Henüz liste yok." style={{ color: toDoPalette.muted }} />
             </View>
           }
         />
@@ -224,36 +224,13 @@ export const ToDoScreen: FC<ToDoScreenProps> = function ToDoScreen({ navigation 
         </Pressable>
       </Modal>
 
-      <Modal
-        visible={confirmDeleteListId !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setConfirmDeleteListId(null)}
-      >
-        <Pressable style={$confirmOverlay} onPress={() => setConfirmDeleteListId(null)}>
-          <Pressable style={$confirmSheet} onPress={() => {}}>
-            <Text text="Bu liste silinsin mi?" weight="medium" style={$confirmTitle} />
-            <View style={$confirmButtonsRow}>
-              <TouchableOpacity
-                style={[$confirmBtn, $confirmCancelBtn]}
-                onPress={() => setConfirmDeleteListId(null)}
-                activeOpacity={0.85}
-              >
-                <Text text="Vazgeç" style={$confirmCancelText} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[$confirmBtn, $confirmDeleteBtn]}
-                onPress={() => {
-                  if (confirmDeleteListId !== null) handleDeleteList(confirmDeleteListId)
-                }}
-                activeOpacity={0.85}
-              >
-                <Text text="Sil" style={$confirmDeleteText} />
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {confirmDeleteListId !== null && (
+        <ConfirmDeleteSheet
+          title="Bu liste silinsin mi?"
+          onConfirm={() => handleDeleteList(confirmDeleteListId)}
+          onCancel={() => setConfirmDeleteListId(null)}
+        />
+      )}
 
       <TouchableOpacity
         style={[$fab, { backgroundColor: toDoPalette.fab }]}
@@ -271,7 +248,7 @@ const $container: ViewStyle = {
 }
 
 const $titleContainer: ViewStyle = {
-  minHeight: 52,
+  minHeight: 44,
   flexDirection: "row",
   gap: 8,
   alignItems: "center",
@@ -286,16 +263,16 @@ const $tabWrapper: ViewStyle = {
 const $tab: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
-  paddingVertical: 14,
+  paddingVertical: 10,
   borderWidth: 1,
 }
 
 const $tabText: TextStyle = {
-  fontSize: 18,
+  fontSize: 16,
 }
 
 const $activeTabText: TextStyle = {
-  fontSize: 18,
+  fontSize: 16,
   fontWeight: "700",
 }
 
@@ -308,7 +285,7 @@ const $listContent: ViewStyle = {
 }
 
 const $listRow: ViewStyle = {
-  minHeight: 64,
+  minHeight: 44,
   flexDirection: "row",
   alignItems: "center",
   borderBottomWidth: 1,
@@ -317,8 +294,13 @@ const $listRow: ViewStyle = {
 
 const $listRowTextContainer: ViewStyle = {
   flex: 1,
-  justifyContent: "center",
-  gap: 2,
+  flexDirection: "row",
+}
+
+// Long titles are cut off before the count, which always stays visible
+const $listTitle: TextStyle = {
+  flexShrink: 1,
+  color: toDoPalette.text,
 }
 
 const $settingsButton: ViewStyle = {
@@ -357,58 +339,6 @@ const $modalButton: ViewStyle = {
 const $modalButtonText: TextStyle = {
   color: "#fff",
   fontSize: 16,
-  fontWeight: "600",
-}
-
-const $confirmOverlay: ViewStyle = {
-  flex: 1,
-  backgroundColor: "rgba(0, 0, 0, 0.35)",
-  justifyContent: "flex-end",
-}
-
-const $confirmSheet: ViewStyle = {
-  backgroundColor: "#fff",
-  borderTopLeftRadius: 16,
-  borderTopRightRadius: 16,
-  paddingHorizontal: 16,
-  paddingTop: 16,
-  paddingBottom: 24,
-}
-
-const $confirmTitle: TextStyle = {
-  fontSize: 16,
-  marginBottom: 14,
-}
-
-const $confirmButtonsRow: ViewStyle = {
-  flexDirection: "row",
-  gap: 12,
-}
-
-const $confirmBtn: ViewStyle = {
-  flex: 1,
-  minHeight: 46,
-  borderRadius: 10,
-  alignItems: "center",
-  justifyContent: "center",
-}
-
-const $confirmCancelBtn: ViewStyle = {
-  backgroundColor: "#E5E7EB",
-}
-
-const $confirmDeleteBtn: ViewStyle = {
-  backgroundColor: "#DC2626",
-}
-
-const $confirmCancelText: TextStyle = {
-  fontSize: 15,
-  fontWeight: "600",
-}
-
-const $confirmDeleteText: TextStyle = {
-  color: "#fff",
-  fontSize: 15,
   fontWeight: "600",
 }
 

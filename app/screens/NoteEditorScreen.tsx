@@ -1,5 +1,5 @@
 import { FC, useEffect, useRef, useState } from "react"
-import { Alert, TextInput, TextStyle, TouchableOpacity, View, ViewStyle } from "react-native"
+import { Alert, TextInput, TextInputInstance, TextStyle, TouchableOpacity, View, ViewStyle } from "react-native"
 import type { NativeStackScreenProps } from "@react-navigation/native-stack"
 
 import { Screen } from "@/components/Screen"
@@ -12,29 +12,23 @@ type NoteEditorScreenProps = NativeStackScreenProps<AppStackParamList, "NoteEdit
 
 export const NoteEditorScreen: FC<NoteEditorScreenProps> = function NoteEditorScreen({ route, navigation }) {
   const { tabId, noteId } = route.params
-  const [content, setContent] = useState("")
+  const [content, setContent] = useState(() => {
+    const existing = noteId ? (getTabNoteById(noteId) as { content?: string } | null) : null
+    return existing?.content ?? ""
+  })
   const isEditing = noteId !== undefined
-  const inputRef = useRef<TextInput>(null)
+  const inputRef = useRef<TextInputInstance>(null)
 
 
   useEffect(() => {
     setTimeout(() => inputRef.current?.focus(), 150)
   }, [])
 
-  useEffect(() => {
-    if (!isEditing || !noteId) return
-
-    const existing = getTabNoteById(noteId) as { content?: string } | null
-    if (existing?.content) {
-      setContent(existing.content)
-    }
-  }, [isEditing, noteId])
-
   const handleSave = () => {
     const trimmed = content.trim()
 
     if (!trimmed) {
-      Alert.alert("Empty note", "Please write something before saving.")
+      Alert.alert("Boş not", "Kaydetmeden önce bir şeyler yaz.")
       return
     }
 
@@ -47,7 +41,7 @@ export const NoteEditorScreen: FC<NoteEditorScreenProps> = function NoteEditorSc
   }
 
   return (
-    <Screen safeAreaEdges={["top", "bottom"]} contentContainerStyle={$container}>
+    <Screen avoidKeyboard safeAreaEdges={["top", "bottom"]} contentContainerStyle={$container}>
       <TextInput
         ref={inputRef}
         style={[
@@ -124,8 +118,8 @@ const $saveButtonText: TextStyle = {
 
 const $editor: TextStyle = {
   flex: 1,
-  fontSize: 16,
-  lineHeight: 24,
+  fontSize: 15,
+  lineHeight: 22,
   borderRadius: 12,
   padding: 12,
 }

@@ -1,4 +1,3 @@
-/* eslint-env node */
 const { withAndroidStyles } = require("expo/config-plugins")
 
 /**

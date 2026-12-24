@@ -8,6 +8,7 @@ import { Text } from "@/components/Text"
 import { Icon } from "@/components/Icon"
 import { colors } from "@/theme/colors"
 import { useNotesStore } from "@/stores/notesStore"
+import { parseDateKey, toDateKey } from "@/utils/date"
 import { INote } from "types/types"
 
 interface NoteProps {
@@ -17,6 +18,7 @@ interface NoteProps {
   onLongPress?: () => void
   disabled?: boolean
   settingsMode?: "default" | "allCalendarItems"
+  /** Called after the date or time changed, for screens that keep their own copy of the items. */
   onNoteChanged?: () => void
 }
 
@@ -45,10 +47,10 @@ export const Note = memo(function Note({
   const SWIPE_DELETE_THRESHOLD = -60
   const SWIPE_MAX = -180
   const today = new Date()
-  const todayDateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
+  const todayDateKey = toDateKey(today)
   const tomorrow = new Date(today)
   tomorrow.setDate(tomorrow.getDate() + 1)
-  const tomorrowDateKey = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`
+  const tomorrowDateKey = toDateKey(tomorrow)
   const isOnToday = note.note_date === todayDateKey
   const isOnTomorrow = note.note_date === tomorrowDateKey
 
@@ -76,13 +78,7 @@ export const Note = memo(function Note({
   const handleDateChange = (event: DateTimePickerEvent, date?: Date) => {
     setShowDatePickerModal(false)
     if (event.type === 'set' && date) {
-      // Use local date to avoid timezone issues
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const newDate = `${year}-${month}-${day}`
-
-      moveNoteToDate(note.id, newDate)
+      moveNoteToDate(note.id, toDateKey(date))
       onNoteChanged?.()
     }
   }
@@ -92,7 +88,7 @@ export const Note = memo(function Note({
     if (Platform.OS === "android") {
       // Android pickers are native dialogs; open them imperatively instead of mounting a component
       DateTimePickerAndroid.open({
-        value: new Date(note.note_date + 'T12:00:00'),
+        value: parseDateKey(note.note_date),
         mode: "date",
         firstDayOfWeek: 1,
         onChange: handleDateChange,
@@ -106,10 +102,12 @@ export const Note = memo(function Note({
     const hours = time.getHours().toString().padStart(2, '0')
     const minutes = time.getMinutes().toString().padStart(2, '0')
     updateNote(note.id, { note_time: `${hours}:${minutes}` })
+    onNoteChanged?.()
   }
 
   const removeTime = () => {
     updateNote(note.id, { note_time: null })
+    onNoteChanged?.()
   }
 
   const openTimePicker = () => {
@@ -281,7 +279,7 @@ export const Note = memo(function Note({
 
       {Platform.OS === "ios" && showDatePickerModal && (
         <DateTimePicker
-          value={new Date(note.note_date + 'T12:00:00')}
+          value={parseDateKey(note.note_date)}
           mode="date"
           display="default"
           firstDayOfWeek={1}

@@ -18,10 +18,15 @@ interface ScreenProps {
    * Background color. Defaults to the theme background.
    */
   backgroundColor?: string
+  /**
+   * Shrinks the content while the keyboard is open. Only for screens with a text input of their
+   * own; dialogs (InputDialog) must not move the screen behind them.
+   */
+  avoidKeyboard?: boolean
 }
 
 /**
- * Root container for every screen: background color, safe-area padding and keyboard avoidance.
+ * Root container for every screen: background color, safe-area padding and optional keyboard avoidance.
  * The app is light-only; system bar styling is set natively (see plugins/withAndroidSystemBars.js).
  */
 export function Screen({
@@ -29,6 +34,7 @@ export function Screen({
   contentContainerStyle,
   safeAreaEdges = [],
   backgroundColor = colors.background,
+  avoidKeyboard = false,
 }: ScreenProps) {
   const insets = useSafeAreaInsets()
 
@@ -46,6 +52,7 @@ export function Screen({
       ]}
     >
       <KeyboardAvoidingView
+        enabled={avoidKeyboard}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={$container}
       >

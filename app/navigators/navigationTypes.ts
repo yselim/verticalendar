@@ -12,6 +12,7 @@ export type MainTabParamList = {
 // App Stack Navigator types
 export type AppStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList>
+  /** date: "YYYY-MM-DD" */
   Day: { date: string }
   AllCalendarItems: undefined
   Settings: undefined

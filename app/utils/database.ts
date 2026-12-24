@@ -1,8 +1,17 @@
 import * as SQLite from "expo-sqlite"
 
+import type { INote, IToDoItem } from "types/types"
+
 const db = SQLite.openDatabaseSync("verticalendar.db")
 
+const ITEM_COLUMNS = "id, note_date, note_time, description, order_index"
+
 export const initDatabase = () => {
+  // Write-ahead logging: far fewer disk syncs per write, which matters on slow phone storage.
+  // Never copy the .db file directly (recent writes may still be in the -wal file); use
+  // exportDatabase().
+  db.execSync("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+
   db.execSync(`
     CREATE TABLE IF NOT EXISTS items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,44 +86,95 @@ export const initDatabase = () => {
   } catch {
     // Column already exists — ignore
   }
+
+  db.execSync(`
+    CREATE INDEX IF NOT EXISTS idx_items_note_date ON items (note_date);
+    CREATE INDEX IF NOT EXISTS idx_todo_items_list_id ON todo_items (list_id);
+  `)
 }
 
-export const addItemToDB = (
-  noteDate: string,
-  noteTime: string | null,
-  description: string,
-  orderIndex: number = 0,
-  notificationId: string | null = null,
-) => {
-  const result = db.runSync(
-    "INSERT INTO items (note_date, note_time, description, order_index, notification_id) VALUES (?, ?, ?, ?, ?)",
-    [noteDate, noteTime, description, orderIndex, notificationId],
+/** Writes a complete, single-file copy of the database to `path` (which must not exist yet). */
+export const exportDatabase = (path: string) => {
+  db.runSync("VACUUM INTO ?", [path])
+}
+
+/**
+ * Replaces all data with the contents of another database file. Works on the open connection, so
+ * no restart is needed. Throws, without changing anything, if the file isn't a VertiCalendar backup.
+ */
+export const importDatabase = (directory: string, fileName: string) => {
+  const source = SQLite.openDatabaseSync(fileName, { useNewConnection: true }, directory)
+  try {
+    const row = source.getFirstSync<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('items', 'tab_notes', 'todo_lists', 'todo_items')",
+    )
+    if (!row?.count) throw new Error("Not a VertiCalendar backup")
+    SQLite.backupDatabaseSync({ sourceDatabase: source, destDatabase: db })
+  } finally {
+    source.closeSync()
+  }
+  initDatabase()
+}
+
+/** Adds an item at the end of its day. */
+export const addItemToDB = (noteDate: string, description: string) => {
+  db.runSync(
+    `INSERT INTO items (note_date, description, order_index)
+     VALUES (?, ?, (SELECT COALESCE(MAX(order_index), -1) + 1 FROM items WHERE note_date = ?))`,
+    [noteDate, description, noteDate],
   )
-  return result.lastInsertRowId
+}
+
+/** Puts a deleted item back with its original id and position. */
+export const restoreItemInDB = (note: INote) => {
+  db.runSync(
+    "INSERT OR IGNORE INTO items (id, note_date, note_time, description, order_index) VALUES (?, ?, ?, ?, ?)",
+    [note.id, note.note_date, note.note_time, note.description, note.order_index],
+  )
+}
+
+export const getItemById = (id: number) => {
+  return db.getFirstSync<INote>(`SELECT ${ITEM_COLUMNS} FROM items WHERE id = ?`, [id])
 }
 
 export const getItemsByDate = (noteDate: string) => {
-  return db.getAllSync(
-    "SELECT * FROM items WHERE note_date = ? ORDER BY order_index ASC, id ASC",
+  return db.getAllSync<INote>(
+    `SELECT ${ITEM_COLUMNS} FROM items WHERE note_date = ? ORDER BY order_index ASC, id ASC`,
     [noteDate],
   )
 }
 
+export const getItemsInRange = (fromDate: string, toDate: string) => {
+  return db.getAllSync<INote>(
+    `SELECT ${ITEM_COLUMNS} FROM items WHERE note_date BETWEEN ? AND ?
+     ORDER BY note_date ASC, order_index ASC, id ASC`,
+    [fromDate, toDate],
+  )
+}
+
+/** Items from today on that have a time, i.e. candidates for a reminder. */
+export const getItemsWithTime = () => {
+  return db.getAllSync<INote>(
+    `SELECT ${ITEM_COLUMNS} FROM items
+     WHERE note_time IS NOT NULL AND note_date >= date('now', 'localtime')
+     ORDER BY note_date ASC, note_time ASC`,
+  )
+}
+
+// note_date and note_time are already local, so they are compared as text with the local "now"
 export const getPastCalendarItemsFromNow = () => {
-  return db.getAllSync(
-    `SELECT *
-     FROM items
-     WHERE datetime(note_date || ' ' || COALESCE(note_time, '23:59'), 'localtime') < datetime('now', 'localtime')
-     ORDER BY datetime(note_date || ' ' || COALESCE(note_time, '23:59'), 'localtime') DESC, order_index ASC, id ASC`,
+  return db.getAllSync<INote>(
+    `SELECT ${ITEM_COLUMNS} FROM items
+     WHERE note_date || ' ' || COALESCE(note_time, '23:59') < strftime('%Y-%m-%d %H:%M', 'now', 'localtime')
+     ORDER BY note_date DESC, COALESCE(note_time, '23:59') DESC, order_index ASC, id ASC`,
   )
 }
 
 export const getFutureCalendarItemsFromNow = () => {
-  return db.getAllSync(
-    `SELECT *
-     FROM items
-     WHERE datetime(note_date || ' ' || COALESCE(note_time, '23:59'), 'localtime') >= datetime('now', 'localtime')
-     ORDER BY datetime(note_date || ' ' || COALESCE(note_time, '23:59'), 'localtime') ASC, order_index ASC, id ASC`,
+  return db.getAllSync<INote>(
+    `SELECT ${ITEM_COLUMNS} FROM items
+     WHERE note_date || ' ' || COALESCE(note_time, '23:59') >= strftime('%Y-%m-%d %H:%M', 'now', 'localtime')
+     ORDER BY note_date ASC, COALESCE(note_time, '23:59') ASC, order_index ASC, id ASC`,
   )
 }
 
@@ -122,37 +182,34 @@ export const deleteNoteFromDB = (id: number) => {
   db.runSync("DELETE FROM items WHERE id = ?", [id])
 }
 
-export const updateItem = (
-  id: number,
-  description: string,
-  noteTime?: string | null,
-  orderIndex?: number,
-  notificationId?: string | null,
-) => {
-  let query = "UPDATE items SET description = ?"
-  const params: (string | number | null)[] = [description]
-
-  if (noteTime !== undefined) {
-    query += ", note_time = ?"
-    params.push(noteTime ?? null)
-  }
-  if (orderIndex !== undefined) {
-    query += ", order_index = ?"
-    params.push(orderIndex)
-  }
-  if (notificationId !== undefined) {
-    query += ", notification_id = ?"
-    params.push(notificationId ?? null)
-  }
-
-  query += " WHERE id = ?"
-  params.push(id)
-
-  db.runSync(query, params)
+export const updateItem = (id: number, description: string, noteTime: string | null) => {
+  db.runSync("UPDATE items SET description = ?, note_time = ? WHERE id = ?", [
+    description,
+    noteTime,
+    id,
+  ])
 }
 
-export const updateNoteDate = (id: number, newDate: string) => {
-  db.runSync("UPDATE items SET note_date = ? WHERE id = ?", [newDate, id])
+export const reorderItemsInDB = (noteDate: string, items: { id: number }[]) => {
+  db.withTransactionSync(() => {
+    items.forEach((item, index) => {
+      db.runSync("UPDATE items SET order_index = ? WHERE id = ? AND note_date = ?", [
+        index,
+        item.id,
+        noteDate,
+      ])
+    })
+  })
+}
+
+/** Moves an item to the end of another day. */
+export const moveItemToDate = (id: number, newDate: string) => {
+  db.runSync(
+    `UPDATE items SET note_date = ?,
+       order_index = (SELECT COALESCE(MAX(order_index), -1) + 1 FROM items WHERE note_date = ?)
+     WHERE id = ?`,
+    [newDate, newDate, id],
+  )
 }
 
 export const addTabNoteToDB = (tabId: number, content: string, orderIndex?: number) => {
@@ -309,8 +366,10 @@ export const moveToDoListToTabInDB = (id: number, targetTabId: number) => {
 }
 
 export const deleteToDoListFromDB = (id: number) => {
-  db.runSync("DELETE FROM todo_items WHERE list_id = ?", [id])
-  db.runSync("DELETE FROM todo_lists WHERE id = ?", [id])
+  db.withTransactionSync(() => {
+    db.runSync("DELETE FROM todo_items WHERE list_id = ?", [id])
+    db.runSync("DELETE FROM todo_lists WHERE id = ?", [id])
+  })
 }
 
 export const copyToDoListInDB = (id: number) => {
@@ -338,11 +397,13 @@ export const copyToDoListInDB = (id: number) => {
     [id],
   ) as { content: string; completed: number; order_index: number }[]
 
-  sourceItems.forEach((item, index) => {
-    db.runSync(
-      "INSERT INTO todo_items (list_id, content, completed, order_index) VALUES (?, ?, ?, ?)",
-      [newListId, item.content, item.completed, index],
-    )
+  db.withTransactionSync(() => {
+    sourceItems.forEach((item, index) => {
+      db.runSync(
+        "INSERT INTO todo_items (list_id, content, completed, order_index) VALUES (?, ?, ?, ?)",
+        [newListId, item.content, item.completed, index],
+      )
+    })
   })
 
   return newListId
@@ -381,6 +442,22 @@ export const deleteToDoItemFromDB = (id: number) => {
   db.runSync("DELETE FROM todo_items WHERE id = ?", [id])
 }
 
+/** Puts a deleted row back with its original id and position. */
+export const restoreToDoItemInDB = (item: IToDoItem) => {
+  db.runSync(
+    "INSERT OR IGNORE INTO todo_items (id, list_id, content, completed, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [
+      item.id,
+      item.list_id,
+      item.content,
+      item.completed,
+      item.order_index,
+      item.created_at,
+      item.updated_at,
+    ],
+  )
+}
+
 export const updateToDoItemCompletedInDB = (id: number, completed: boolean) => {
   db.runSync("UPDATE todo_items SET completed = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
     completed ? 1 : 0,
@@ -394,5 +471,3 @@ export const updateToDoItemContentInDB = (id: number, content: string) => {
     id,
   ])
 }
-
-export default db

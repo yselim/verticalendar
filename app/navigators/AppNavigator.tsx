@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { DefaultTheme, NavigationContainer, useNavigation } from "@react-navigation/native"
 import { createNativeStackNavigator } from "@react-navigation/native-stack"
@@ -65,23 +65,16 @@ const MainTabs = () => {
 const AppStack = () => {
   const navigation = useNavigation<any>()
   const lastNotificationResponse = Notifications.useLastNotificationResponse()
-  const processedNotificationId = useRef<string | null>(null)
 
   // Tapping a reminder notification opens that note's day
   useEffect(() => {
-    if (
-      lastNotificationResponse &&
-      lastNotificationResponse.notification.request.content.data?.noteDate &&
-      lastNotificationResponse.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&
-      lastNotificationResponse.notification.request.identifier !== processedNotificationId.current
-    ) {
-      processedNotificationId.current = lastNotificationResponse.notification.request.identifier
-      const noteDate = lastNotificationResponse.notification.request.content.data.noteDate
-      // Delay slightly to ensure navigators are fully mounted if app just started
-      setTimeout(() => {
-        navigation.navigate("Day", { date: noteDate })
-      }, 100)
-    }
+    if (lastNotificationResponse?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return
+    const noteDate = lastNotificationResponse.notification.request.content.data?.noteDate
+    // Clear it, otherwise a later tap on a reminder of the same item (same identifier) is ignored
+    Notifications.clearLastNotificationResponse()
+    if (typeof noteDate !== "string") return
+    // Delay slightly to ensure navigators are fully mounted if app just started
+    setTimeout(() => navigation.navigate("Day", { date: noteDate }), 100)
   }, [lastNotificationResponse, navigation])
 
   return (

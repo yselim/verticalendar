@@ -1,4 +1,4 @@
-import { memo, useEffect } from "react"
+import { memo } from "react"
 import { Pressable, View, ViewStyle, TextStyle } from "react-native"
 import { useNavigation } from "@react-navigation/native"
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack"
@@ -7,6 +7,7 @@ import { Text } from "@/components/Text"
 import type { AppStackParamList } from "@/navigators/navigationTypes"
 import { useNotesStore } from "@/stores/notesStore"
 import { MONTH_NAMES, DAY_NAMES } from "@/utils/constants"
+import { toDateKey } from "@/utils/date"
 import type { INote } from "types/types"
 
 const NO_NOTES: INote[] = []
@@ -21,27 +22,18 @@ export const DayRow = memo(function DayRow({ day, isToday, isHighlighted }: DayR
   const isWeekendDay = day.getDay() === 0 || day.getDay() === 6
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>()
 
-  // Use local date to avoid timezone issues
-  const year = day.getFullYear()
-  const month = String(day.getMonth() + 1).padStart(2, '0')
-  const dayOfMonthStr = String(day.getDate()).padStart(2, '0')
-  const dateKey = `${year}-${month}-${dayOfMonthStr}`
+  const dateKey = toDateKey(day)
 
   // Subscribe to this day's notes only: selecting the whole store would re-render every
-  // visible row whenever any day changes (e.g. each row's own fetch on mount).
+  // visible row whenever any day changes. CalendarScreen loads the data for all rows at once.
   const dayNotes = useNotesStore((state) => state.notes[dateKey]) ?? NO_NOTES
-  const fetchNotes = useNotesStore((state) => state.fetchNotes)
-
-  useEffect(() => {
-    fetchNotes(day)
-  }, [day, fetchNotes])
 
   const dayOfMonth = day.getDate()
   const monthName = MONTH_NAMES[day.getMonth()]
   const dayName = DAY_NAMES[day.getDay()]
 
   const handlePress = () => {
-    navigation.navigate("Day", { date: day.toISOString() })
+    navigation.navigate("Day", { date: dateKey })
   }
 
   return (

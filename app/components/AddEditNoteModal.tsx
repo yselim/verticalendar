@@ -1,172 +1,38 @@
-import { FC, useEffect, useRef, useState } from "react"
-import {
-  Pressable,
-  StyleSheet,
-  TextInput,
-  TextStyle,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-  ViewStyle,
-} from "react-native"
-
-import { Text } from "@/components/Text"
+import { InputDialog } from "@/components/InputDialog"
 import { useNotesStore } from "@/stores/notesStore"
-import { colors } from "@/theme/colors"
 import { DAY_NAMES_FULL, MONTH_NAMES_FULL } from "@/utils/constants"
-import { INote } from "types/types"
+import { parseDateKey } from "@/utils/date"
+import type { INote } from "types/types"
 
 interface AddEditNoteModalProps {
-  visible: boolean
+  /** Day of the item as "YYYY-MM-DD". */
+  dateKey: string
+  /** The item to edit, or null to add a new one. */
+  note: INote | null
   onClose: () => void
-  date: string
-  note?: INote | null
 }
 
-export const AddEditNoteModal: FC<AddEditNoteModalProps> = function AddEditNoteModal({
-  visible,
-  onClose,
-  date,
-  note,
-}) {
-  const [itemText, setItemText] = useState("")
+/** Dialog for adding or editing a day item. Mount it only while open. */
+export function AddEditNoteModal({ dateKey, note, onClose }: AddEditNoteModalProps) {
   const addNote = useNotesStore((state) => state.addNote)
   const updateNote = useNotesStore((state) => state.updateNote)
-  const inputRef = useRef<TextInput>(null)
-  const { height: windowHeight } = useWindowDimensions()
 
-  const isEditing = note !== null && note !== undefined
+  const date = parseDateKey(dateKey)
+  const title = `${date.getDate()} ${MONTH_NAMES_FULL[date.getMonth()]} ${date.getFullYear()} ${DAY_NAMES_FULL[date.getDay()]}`
 
-  useEffect(() => {
-    if (visible) {
-      setItemText(isEditing && note ? note.description : "")
-      setTimeout(() => inputRef.current?.focus(), 150)
-    }
-  }, [visible, note])
-
-  const currentDate = new Date(date)
-  const dayNumber = currentDate.getDate()
-  const monthName = MONTH_NAMES_FULL[currentDate.getMonth()]
-  const year = currentDate.getFullYear()
-  const dayName = DAY_NAMES_FULL[currentDate.getDay()]
-
-  const handleSave = () => {
-    if (!itemText.trim()) return
-    const d = new Date(date)
-    const noteDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-    if (isEditing && note) {
-      updateNote(note.id, { description: itemText.trim() })
-    } else {
-      addNote(noteDate, null, itemText.trim())
-    }
+  const handleConfirm = (description: string) => {
+    if (note) updateNote(note.id, { description })
+    else addNote(dateKey, description)
     onClose()
   }
-
-  const handleCancel = () => {
-    setItemText("")
-    onClose()
-  }
-
-  if (!visible) return null
 
   return (
-    <View style={[$overlay, { paddingBottom: windowHeight * DIALOG_KEYBOARD_RESERVE }]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleCancel} />
-      <View style={$dialog}>
-        <Text
-          text={`${dayNumber} ${monthName} ${year} ${dayName}`}
-          style={$dateText}
-        />
-
-        <TextInput
-          ref={inputRef}
-          value={itemText}
-          onChangeText={setItemText}
-          placeholder=""
-          placeholderTextColor={colors.textDim}
-          style={[$input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.background }]}
-          multiline={false}
-          returnKeyType="done"
-          onSubmitEditing={handleSave}
-        />
-
-        <View style={$buttonsRow}>
-          <TouchableOpacity style={[$btn, $cancelBtn]} onPress={handleCancel} activeOpacity={0.85}>
-            <Text text="İptal" style={$cancelText} />
-          </TouchableOpacity>
-          <TouchableOpacity style={[$btn, $saveBtn]} onPress={handleSave} activeOpacity={0.85}>
-            <Text text="Kaydet" style={$saveText} />
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
+    <InputDialog
+      title={title}
+      initialValue={note?.description}
+      confirmLabel="Kaydet"
+      onConfirm={handleConfirm}
+      onCancel={onClose}
+    />
   )
-}
-
-/**
- * Fraction of the screen height kept free at the bottom so the centered dialog sits above
- * the keyboard. The dialog never moves when the keyboard opens (no KeyboardAvoidingView).
- */
-const DIALOG_KEYBOARD_RESERVE = 0.3
-
-const $overlay: ViewStyle = {
-  ...StyleSheet.absoluteFill,
-  zIndex: 1000,
-  justifyContent: "center",
-  paddingHorizontal: 16,
-  backgroundColor: "rgba(0, 0, 0, 0.35)",
-}
-
-const $dialog: ViewStyle = {
-  backgroundColor: "#fff",
-  borderRadius: 16,
-  padding: 16,
-}
-
-const $dateText: TextStyle = {
-  fontSize: 16,
-  fontWeight: "600",
-  color: "#222",
-  marginBottom: 12,
-}
-
-const $input: TextStyle = {
-  minHeight: 44,
-  borderWidth: 1,
-  borderRadius: 10,
-  paddingHorizontal: 12,
-  marginBottom: 12,
-  fontSize: 16,
-}
-
-const $buttonsRow: ViewStyle = {
-  flexDirection: "row",
-  gap: 12,
-}
-
-const $btn: ViewStyle = {
-  flex: 1,
-  minHeight: 46,
-  borderRadius: 10,
-  alignItems: "center",
-  justifyContent: "center",
-}
-
-const $cancelBtn: ViewStyle = {
-  backgroundColor: "#E5E7EB",
-}
-
-const $saveBtn: ViewStyle = {
-  backgroundColor: "#22C55E",
-}
-
-const $cancelText: TextStyle = {
-  fontSize: 15,
-  fontWeight: "600",
-}
-
-const $saveText: TextStyle = {
-  color: "#fff",
-  fontSize: 15,
-  fontWeight: "600",
 }

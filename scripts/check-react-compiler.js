@@ -1,4 +1,3 @@
-/* eslint-env node */
 /**
  * Reports which components React Compiler compiles and which it skips (bails out of).
  * Skipped components still work, but lose automatic memoization.

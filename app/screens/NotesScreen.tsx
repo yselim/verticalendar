@@ -3,6 +3,7 @@ import { Modal, Pressable, TextStyle, TouchableOpacity, View, ViewStyle } from "
 import { useFocusEffect } from "@react-navigation/native"
 import DraggableFlatList, { RenderItemParams, ScaleDecorator } from "react-native-draggable-flatlist"
 
+import { ConfirmDeleteSheet } from "@/components/ConfirmDeleteSheet"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { Icon } from "@/components/Icon"
@@ -55,7 +56,6 @@ export const NotesScreen: FC<NotesScreenProps> = function NotesScreen({ navigati
 
   const onTabPress = (tabId: (typeof TABS)[number]) => {
     setActiveTab(tabId)
-    loadTabNotes(tabId)
   }
 
   const getNoteTitle = (content: string) => {
@@ -113,7 +113,7 @@ export const NotesScreen: FC<NotesScreenProps> = function NotesScreen({ navigati
           onLongPress={drag}
           onPress={() => navigation.navigate("NoteEditor", { tabId: activeTab, noteId: item.id })}
         >
-          <Text text={getNoteTitle(item.content)} numberOfLines={1} weight="medium" style={$noteTitle} />
+          <Text text={getNoteTitle(item.content)} numberOfLines={1} weight="medium" size="xs" style={$noteTitle} />
 
           <TouchableOpacity
             style={$settingsButton}
@@ -136,7 +136,7 @@ export const NotesScreen: FC<NotesScreenProps> = function NotesScreen({ navigati
     >
       <View style={$titleContainer}>
         <Ionicons name="document-text-outline" size={20} color={notesPalette.title} />
-        <Text text="NOTLAR" weight="bold" size="lg" style={{ color: notesPalette.title }} />
+        <Text text="NOTLAR" weight="bold" size="md" style={{ color: notesPalette.title }} />
       </View>
 
       <View style={$tabWrapper}>
@@ -171,7 +171,7 @@ export const NotesScreen: FC<NotesScreenProps> = function NotesScreen({ navigati
           contentContainerStyle={$listContent}
           ListEmptyComponent={
             <View style={$emptyContainer}>
-              <Text text="No notes yet." style={{ color: notesPalette.muted }} />
+              <Text text="Henüz not yok." style={{ color: notesPalette.muted }} />
             </View>
           }
         />
@@ -221,36 +221,13 @@ export const NotesScreen: FC<NotesScreenProps> = function NotesScreen({ navigati
         </Pressable>
       </Modal>
 
-      <Modal
-        visible={confirmDeleteNoteId !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setConfirmDeleteNoteId(null)}
-      >
-        <Pressable style={$confirmOverlay} onPress={() => setConfirmDeleteNoteId(null)}>
-          <Pressable style={$confirmSheet} onPress={() => {}}>
-            <Text text="Bu not silinsin mi?" weight="medium" style={$confirmTitle} />
-            <View style={$confirmButtonsRow}>
-              <TouchableOpacity
-                style={[$confirmBtn, $confirmCancelBtn]}
-                onPress={() => setConfirmDeleteNoteId(null)}
-                activeOpacity={0.85}
-              >
-                <Text text="Vazgeç" style={$confirmCancelText} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[$confirmBtn, $confirmDeleteBtn]}
-                onPress={() => {
-                  if (confirmDeleteNoteId !== null) handleDeleteNote(confirmDeleteNoteId)
-                }}
-                activeOpacity={0.85}
-              >
-                <Text text="Sil" style={$confirmDeleteText} />
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {confirmDeleteNoteId !== null && (
+        <ConfirmDeleteSheet
+          title="Bu not silinsin mi?"
+          onConfirm={() => handleDeleteNote(confirmDeleteNoteId)}
+          onCancel={() => setConfirmDeleteNoteId(null)}
+        />
+      )}
 
       <TouchableOpacity
         style={[$fab, { backgroundColor: notesPalette.fab }]}
@@ -268,7 +245,7 @@ const $container: ViewStyle = {
 }
 
 const $titleContainer: ViewStyle = {
-  minHeight: 52,
+  minHeight: 44,
   flexDirection: "row",
   gap: 8,
   alignItems: "center",
@@ -283,16 +260,16 @@ const $tabWrapper: ViewStyle = {
 const $tab: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
-  paddingVertical: 14,
+  paddingVertical: 10,
   borderWidth: 1,
 }
 
 const $tabText: TextStyle = {
-  fontSize: 18,
+  fontSize: 16,
 }
 
 const $activeTabText: TextStyle = {
-  fontSize: 18,
+  fontSize: 16,
   fontWeight: "700",
 }
 
@@ -305,7 +282,7 @@ const $listContent: ViewStyle = {
 }
 
 const $noteRow: ViewStyle = {
-  minHeight: 56,
+  minHeight: 44,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
@@ -353,58 +330,6 @@ const $modalButton: ViewStyle = {
 const $modalButtonText: TextStyle = {
   color: "#fff",
   fontSize: 16,
-  fontWeight: "600",
-}
-
-const $confirmOverlay: ViewStyle = {
-  flex: 1,
-  backgroundColor: "rgba(0, 0, 0, 0.35)",
-  justifyContent: "flex-end",
-}
-
-const $confirmSheet: ViewStyle = {
-  backgroundColor: "#fff",
-  borderTopLeftRadius: 16,
-  borderTopRightRadius: 16,
-  paddingHorizontal: 16,
-  paddingTop: 16,
-  paddingBottom: 24,
-}
-
-const $confirmTitle: TextStyle = {
-  fontSize: 16,
-  marginBottom: 14,
-}
-
-const $confirmButtonsRow: ViewStyle = {
-  flexDirection: "row",
-  gap: 12,
-}
-
-const $confirmBtn: ViewStyle = {
-  flex: 1,
-  minHeight: 46,
-  borderRadius: 10,
-  alignItems: "center",
-  justifyContent: "center",
-}
-
-const $confirmCancelBtn: ViewStyle = {
-  backgroundColor: "#E5E7EB",
-}
-
-const $confirmDeleteBtn: ViewStyle = {
-  backgroundColor: "#DC2626",
-}
-
-const $confirmCancelText: TextStyle = {
-  fontSize: 15,
-  fontWeight: "600",
-}
-
-const $confirmDeleteText: TextStyle = {
-  color: "#fff",
-  fontSize: 15,
   fontWeight: "600",
 }
 
